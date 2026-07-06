@@ -86,9 +86,9 @@ menuUtama dataRef = do
   putStrLn "2. Input Nilai"
   putStrLn "3. Cari Mahasiswa"
   putStrLn "4. Lihat IP Maasiswa"
---  putStrLn "5. Filter Nilai Mahasiswa (SKS)"
-  putStrLn "5. Keluar"
-  putStr   "Pilih menu (1-5): "
+  putStrLn "5. Filter Nilai Mahasiswa (SKS)"
+  putStrLn "6. Keluar"
+  putStr   "Pilih menu (1-6): "
   hFlush stdout
   pilihan <- getLine
   case pilihan of
@@ -96,8 +96,8 @@ menuUtama dataRef = do
     "2" -> inputNilai dataRef  >> menuUtama dataRef
     "3" -> cariMahasiswa dataRef >> menuUtama dataRef
     "4" -> lihatIP dataRef >> menuUtama dataRef
---    "5" -> filterNilai dataRef >> menuUtama dataRef
-    "5" -> putStrLn "Terima kasih, program selesai."
+    "5" -> filterNilai dataRef >> menuUtama dataRef
+    "6" -> putStrLn "Terima kasih, program selesai."
     _   -> do
       putStrLn "Pilihan tidak valid, silakan coba lagi."
       menuUtama dataRef
@@ -204,6 +204,20 @@ cariMahasiswa dataRef = do
             printf "NIM: %s\n" (mhsNIM mhs)
             printf "Nama: %s\n" (mhsNama mhs)
 
+-- Menghitung IPS seorang mahasiswa (bobot x sks / total sks)
+ipsMahasiswa :: Mahasiswa -> Double
+ipsMahasiswa mhs =
+  let mkTerisi = filter (\mk -> any (\(nama, _) -> nama == mkNama mk) (mhsNilai mhs)) daftarMataKuliah
+  in if null mkTerisi
+     then 0.0
+     else
+       let bobotSksMK mk = case find (\(nm, _) -> nm == mkNama mk) (mhsNilai mhs) of
+             Just (_, nilai) -> bobotAngka (nilaiAkhir nilai) * fromIntegral (mkSks mk)
+             Nothing -> 0.0
+           totalBobotSks = foldr (+) 0.0 (map bobotSksMK mkTerisi)
+           totalSks = foldr (\mk acc -> mkSks mk + acc) 0 mkTerisi
+       in totalBobotSks / fromIntegral totalSks
+
 -- Menu 4: Lihat IP Mahasiswa
 lihatIP :: IORef [Mahasiswa] -> IO ()
 lihatIP dataRef = do
@@ -220,61 +234,69 @@ lihatIP dataRef = do
       case readMaybe idxStr :: Maybe Int of
         Just idx | idx >= 1 && idx <= length mhsList -> do
           let mhs = mhsList !! (idx - 1)
-          printf "\n===== IP Mahasiswa : %s =====\n" (mhsNama mhs)
+          printf "\n===== IPS Mahasiswa : %s =====\n" (mhsNama mhs)
           forM_ daftarMataKuliah $ \mk -> do
-            printf "%-20s " (mkNama mk)
+            printf "%-30s (%d SKS)" (mkNama mk) (mkSks mk)
             case find (\(nama, _) -> nama == mkNama mk) (mhsNilai mhs) of
-                Nothing -> putStrLn ": Nilai belum diinput."
+                Nothing -> putStrLn " : Nilai belum diinput."
                 Just (_, nilai) -> do
+                    let na    = nilaiAkhir nilai
+                        huruf = bobotHuruf na
+                        bobot = bobotAngka na
                     putStrLn ""
                     printf " Tugas        : %.0f\n" (nTugas nilai)
                     printf " UTS          : %.0f\n" (nUTS nilai)
                     printf " UAS          : %.0f\n" (nUAS nilai)
-                    printf " Nilai Akhir  : %.2f\n" (nilaiAkhir nilai)
+                    printf " Nilai Akhir  : %.2f\n" na
+                    printf " Nilai Huruf  : %s\n" huruf
+                    printf " Bobot        : %.2f\n" bobot
           let mkTerisi = filter (\mk -> any (\(nama, _) -> nama == mkNama mk) (mhsNilai mhs)) daftarMataKuliah
           if null mkTerisi
-            then putStrLn "IP = 0.00 (Belum ada nilai yang diinput)"
+            then putStrLn "\nIPS = 0.00 (Belum ada nilai yang diinput)"
             else do
-                let ambilSkorMK mk = case find(\(nm, _) -> nm == mkNama mk) (mhsNilai mhs) of
-                      Just (_, nilai) -> nilaiAkhir nilai
+                let bobotSksMK mk = case find (\(nm, _) -> nm == mkNama mk) (mhsNilai mhs) of
+                      Just (_, nilai) -> bobotAngka (nilaiAkhir nilai) * fromIntegral (mkSks mk)
                       Nothing -> 0.0
-                    listNilai = map ambilSkorMK mkTerisi
-                    totalNilai = foldr (+) 0.0 listNilai
-                    ip = totalNilai / fromIntegral (length mkTerisi)
-                printf "IP = %.2f\n" ip
+                    listBobotSks = map bobotSksMK mkTerisi
+                    totalBobotSks = foldr (+) 0.0 listBobotSks
+                    totalSks = foldr (\mk acc -> mkSks mk + acc) 0 mkTerisi
+                    ips = totalBobotSks / fromIntegral totalSks
+                printf "\nTotal SKS Ditempuh : %d\n" totalSks
+                printf "IPS = %.2f\n" ips
         _ -> putStrLn "Nomor tidak valid."
 
--- Menu 5: Filter Nilai Mahasiswa
-{- filterNilai :: IORef [Mahasiswa] -> IO ()
+-- Menu 5: Filter Nilai Mahasiswa (berdasarkan rentang IPS)
+filterNilai :: IORef [Mahasiswa] -> IO ()
 filterNilai dataRef = do
-    mhsList <- readIORef dataRef
-    if null mhsList
+  mhsList <- readIORef dataRef
+  if null mhsList
     then putStrLn "Belum ada data mahasiswa. Silakan tambah data terlebih dahulu."
     else do
-      putStrLn "Daftar Mahasiswa:"
-      forM_ (zip [1 :: Int ..] mhsList) $ \(i, m) ->
-        printf "%d. %-12s %s\n" i (mhsNIM m) (mhsNama m)
-      putStr "Pilih nomor mahasiswa: "
+      putStrLn ""
+      putStrLn "---------------- FILTER NILAI MAHASISWA (IPS) ----------------"
+      putStrLn "1. IPS 3.3 - 4.0  ( 24 SKS )"
+      putStrLn "2. IPS 3.0 - 3.3  ( 22 SKS )"
+      putStrLn "3. IPS 2.7 - 3.0  ( 20 SKS )"
+      putStrLn "4. IPS 0.0 - 2.7  ( 18 SKS )"
+      putStr   "Pilih rentang IPS (1-4): "
       hFlush stdout
-      idxStr <- getLine
-      case readMaybe idxStr :: Maybe Int of
-        Just idx | idx >= 1 && idx <= length mhsList -> do
-          let mhs = mhsList !! (idx - 1)
-              mkTerisi = filter (\mk -> any (\(nama, _) -> nama == mkNama mk) (mhsNilai mhs)) daftarMataKuliah
-              nilaiBobot mk = case find (\(nm, _) -> nm == mkNama mk) (mhsNilai mhs) of
-                Just (_, nilai) -> (hitungBobot (nilaiAkhir nilai) * fromIntegral (mkSks mk), mkSks mk)
-                Nothing -> (0.0, 0)
-            dataBobot = map nilaiBobot mkTerisi
-            totalBobotSks = foldr (\(bobot, _) acc -> bobot + acc) 0.0 dataBobot
-            totalSKS = foldr (\(_, sks) acc -> sks + acc) 0 dataBobot
-            ips = if totalSKS == 0 then 0.0 else totalBobotSks / fromIntegral totalSKS
-            bebanSKS :: Double -> Int
-            bebanSKS ips
-              | ips >= 3.30 = 24
-              | ips >= 3.00 = 21
-              | ips >= 2.50 = 18
-              |otherwise = 15
-          printf "Nama Mahasiswa                              : %s\n" (mhsNama mhs)
-          printf "IPS                                         : %.2f\n" ips
-          printf "SKS yang dapat diambil semester berikutnya  : %d\n" (bebanSKS ips)
-        _ -> putStrLn "Nomor tidak valid." -}
+      pilihan <- getLine
+      case pilihan of
+        "1" -> tampilkanFilter mhsList (\ips -> ips >= 3.3 && ips <= 4.0) 24
+        "2" -> tampilkanFilter mhsList (\ips -> ips >= 3.0 && ips <  3.3) 22
+        "3" -> tampilkanFilter mhsList (\ips -> ips >= 2.7 && ips <  3.0) 20
+        "4" -> tampilkanFilter mhsList (\ips -> ips >= 0.0 && ips <  2.7) 18
+        _   -> putStrLn "Pilihan tidak valid."
+
+-- Menampilkan daftar mahasiswa yang IPS-nya masuk rentang tertentu
+tampilkanFilter :: [Mahasiswa] -> (Double -> Bool) -> Int -> IO ()
+tampilkanFilter mhsList syarat sks = do
+  let hasil = filter (\m -> syarat (ipsMahasiswa m)) mhsList
+  putStrLn ""
+  printf "Mahasiswa yang dapat mengambil %d SKS di semester berikutnya\n" sks
+  putStrLn "----------------------------------------------------------------"
+  if null hasil
+    then putStrLn "Tidak ada mahasiswa pada rentang IPS ini."
+    else forM_ (zip [1 :: Int ..] hasil) $ \(i, m) ->
+      printf "%d. %-12s %-25s IPS: %.2f\n" i (mhsNIM m) (mhsNama m) (ipsMahasiswa m)
+  putStrLn "================================================================"

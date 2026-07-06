@@ -87,8 +87,9 @@ menuUtama dataRef = do
   putStrLn "3. Cari Mahasiswa"
   putStrLn "4. Lihat IP Maasiswa"
   putStrLn "5. Filter Nilai Mahasiswa (SKS)"
-  putStrLn "6. Keluar"
-  putStr   "Pilih menu (1-6): "
+  putStrLn "6. Lihat Mahasiswa Tidak Lulus Mata Kuliah"
+  putStrLn "7. Keluar"
+  putStr   "Pilih menu (1-7): "
   hFlush stdout
   pilihan <- getLine
   case pilihan of
@@ -97,7 +98,8 @@ menuUtama dataRef = do
     "3" -> cariMahasiswa dataRef >> menuUtama dataRef
     "4" -> lihatIP dataRef >> menuUtama dataRef
     "5" -> filterNilai dataRef >> menuUtama dataRef
-    "6" -> putStrLn "Terima kasih, program selesai."
+    "6" -> lihatTidakLulus dataRef >> menuUtama dataRef
+    "7" -> putStrLn "Terima kasih, program selesai."
     _   -> do
       putStrLn "Pilihan tidak valid, silakan coba lagi."
       menuUtama dataRef
@@ -131,14 +133,20 @@ inputNilai dataRef = do
     then putStrLn "Belum ada data mahasiswa. Silakan tambah data terlebih dahulu."
     else do
       putStrLn "Daftar Mahasiswa:"
-      forM_ (zip [1 :: Int ..] mhsList) $ \(i, m) ->
-        printf "%d. %-12s %s\n" i (mhsNIM m) (mhsNama m)
+      forM_ (zip [1 :: Int ..] mhsList) $ \(i, m) -> do
+        let status = if null (mhsNilai m) then "(Belum diinput)" else "(Sudah diinput)"
+        printf "%d. %-12s %-20s %s\n" i (mhsNIM m) (mhsNama m) status
       putStr "Pilih nomor mahasiswa: "
       hFlush stdout
       idxStr <- getLine
       case readMaybe idxStr :: Maybe Int of
-        Just idx | idx >= 1 && idx <= length mhsList ->
-          prosesSemuaNilai dataRef (mhsList !! (idx - 1))
+        Just idx | idx >= 1 && idx <= length mhsList -> do
+          let mhsTerpilih = mhsList !! (idx - 1)
+          if not (null (mhsNilai mhsTerpilih))
+            then do
+              putStrLn ""
+              printf "Mahasiswa '%s' (%s) sudah memiliki data nilai.\n" (mhsNama mhsTerpilih) (mhsNIM mhsTerpilih)
+            else prosesSemuaNilai dataRef mhsTerpilih
         _ -> putStrLn "Nomor tidak valid."
 
 prosesSemuaNilai :: IORef [Mahasiswa] -> Mahasiswa -> IO ()
@@ -300,3 +308,35 @@ tampilkanFilter mhsList syarat sks = do
     else forM_ (zip [1 :: Int ..] hasil) $ \(i, m) ->
       printf "%d. %-12s %-25s IPS: %.2f\n" i (mhsNIM m) (mhsNama m) (ipsMahasiswa m)
   putStrLn "================================================================"
+
+-- Menu 6: Lihat Mahasiswa yang Tidak Lulus Suatu Mata Kuliah
+-- Aturan: nilai huruf C- ke bawah (C-, D, E) dianggap tidak lulus,
+-- yaitu Nilai Akhir < 56.
+mataKuliahTidakLulus :: Mahasiswa -> [(String, String)]
+mataKuliahTidakLulus mhs =
+  [ (mkNama mk, bobotHuruf na)
+  | mk <- daftarMataKuliah
+  , Just (_, nilai) <- [find (\(nm, _) -> nm == mkNama mk) (mhsNilai mhs)]
+  , let na = nilaiAkhir nilai
+  , na < 56
+  ]
+
+lihatTidakLulus :: IORef [Mahasiswa] -> IO ()
+lihatTidakLulus dataRef = do
+  mhsList <- readIORef dataRef
+  if null mhsList
+    then putStrLn "Belum ada data mahasiswa. Silakan tambah data terlebih dahulu."
+    else do
+      putStrLn ""
+      putStrLn "---------------- MAHASISWA TIDAK LULUS MATA KULIAH ----------------"
+      let hasil = [ (m, tl) | m <- mhsList
+                            , let tl = mataKuliahTidakLulus m
+                            , not (null tl) ]
+      if null hasil
+        then putStrLn "Tidak ada mahasiswa yang tidak lulus mata kuliah."
+        else forM_ hasil $ \(mhs, tl) -> do
+          printf "%s - %s\n" (mhsNIM mhs) (mhsNama mhs)
+          forM_ (zip [1 :: Int ..] tl) $ \(i, (nama, huruf)) ->
+            printf "%d.%s : %s\n" (i :: Int) nama huruf
+          putStrLn ""
+      putStrLn "====================================================================="

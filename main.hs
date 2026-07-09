@@ -5,6 +5,7 @@ import Text.Printf   (printf)
 import Text.Read     (readMaybe)
 import Control.Monad (forM_)
 import Data.List     (find)
+import Data.Char (isDigit)
 import System.IO     (hFlush, stdout, hSetBuffering, BufferMode(NoBuffering))
 
 -- Basis Pengetahuan Mata Kuliah Semeseter 4
@@ -109,19 +110,41 @@ tambahData :: IORef [Mahasiswa] -> IO ()
 tambahData dataRef = do
   putStrLn ""
   putStrLn "---------------- TAMBAH DATA MAHASISWA ----------------"
-  putStr "Masukkan NIM  : "
-  hFlush stdout
-  nim <- getLine
+
+  nim <- getValidNIM
+
   mhsList <- readIORef dataRef
   if any (\m -> mhsNIM m == nim) mhsList
     then putStrLn $ "NIM " ++ nim ++ " sudah terdaftar! Data batal ditambahkan."
     else do
-      putStr "Masukkan Nama : "
-      hFlush stdout
-      nama <- getLine
+
+      nama <- getValidNama
+
       let mahasiswaBaru = Mahasiswa { mhsNIM = nim, mhsNama = nama, mhsNilai = [] }
       writeIORef dataRef (mhsList ++ [mahasiswaBaru])
       putStrLn $ "Data mahasiswa '" ++ nama ++ "' (" ++ nim ++ ") berhasil ditambahkan."
+
+getValidNIM :: IO String
+getValidNIM = do
+  putStr "Masukkan NIM  : "
+  hFlush stdout
+  inputNIM <- getLine
+  if null inputNIM || not (all isDigit inputNIM)
+    then do
+      putStrLn "NIM tidak valid."
+      getValidNIM
+    else return inputNIM
+
+getValidNama :: IO String
+getValidNama = do
+  putStr "Masukkan Nama : "
+  hFlush stdout
+  inputNama <- getLine
+  if null inputNama || all isDigit inputNama
+    then do
+      putStrLn "Input tidak boleh kosong atau hanya berisi angka. Silakan coba lagi."
+      getValidNama
+    else return inputNama
 
 -- Menu 2: Tambah Nilai
 inputNilai :: IORef [Mahasiswa] -> IO ()
@@ -201,9 +224,9 @@ tampilkanRingkasan mhs = do
 -- Menu 3: Cari Mahasiswa
 cariMahasiswa :: IORef [Mahasiswa] -> IO ()
 cariMahasiswa dataRef = do
-    putStr "\nMasukkan NIM: "
-    hFlush stdout
-    nim <- getLine
+  
+    nim <- getValidNIM
+
     mhsList <- readIORef dataRef
     case find (\m -> mhsNIM m == nim) mhsList of
         Nothing -> putStrLn "Mahasiswa tidak ditemukan."
